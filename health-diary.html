@@ -445,17 +445,15 @@ function pushHist(){var h=[];try{h=JSON.parse(localStorage.getItem("hd_hist"))||
   h=h.filter(function(r){return r.d>=cut;}); h.sort(function(a,b){return a.d<b.d?-1:1;});
   localStorage.setItem("hd_hist",JSON.stringify(h));}
 function pullRecent(){
-  /* 開頁時由 KV 拉歷史量度（種咗 5-24／11-23 兩次 scale report），本地有嘅日唔覆蓋 */
-  fetch(WORKER+"/api/recent?days=40",{headers:kvHeaders()})
+  /* 開頁時由雲拉最近 14 日完整記錄入 hd_cloud — 本地甩 storage 都可以還原 history（11-29 改制） */
+  fetch(WORKER+"/api/recent?days=14",{headers:kvHeaders()})
   .then(function(r){return r.json();})
   .then(function(j){
     if(!j.ok||!j.days||!j.days.length)return;
-    var h=[];try{h=JSON.parse(localStorage.getItem("hd_hist"))||[];}catch(e){}
-    var have={};h.forEach(function(r){have[r.d]=1;});
-    j.days.forEach(function(r){if(!have[r.d]&&r.weight)h.push({d:r.d,w:r.weight,bf:r.bf,muscle:r.muscle,water:r.water,visceral:r.visceral,waist:r.waist});});
-    var cut=dateKey(new Date(now().getTime()-200*86400e3));
-    h=h.filter(function(r){return r.d>=cut;}); h.sort(function(a,b){return a.d<b.d?-1:1;});
-    localStorage.setItem("hd_hist",JSON.stringify(h));
+    var cm={};try{cm=JSON.parse(localStorage.getItem("hd_cloud"))||{};}catch(e){}
+    j.days.forEach(function(x){var cur=cm[x.d];
+      if(!cur||((x.day.updated||0)>=(cur.updated||0)))cm[x.d]=x.day;});
+    localStorage.setItem("hd_cloud",JSON.stringify(cm));
     render();
   }).catch(function(){});
 }
@@ -587,9 +585,38 @@ function onDatePick(){
 function editRow(d){document.getElementById("m_date").value=d;onDatePick();window.scrollTo({top:0,behavior:"smooth"});}
 
 /* ---------- guardrails ---------- */
-function histW(){var h=[];try{h=JSON.parse(localStorage.getItem("hd_hist"))||[];}catch(e){}
-  /* 11-26 116.8/22.9＝11-27 深夜測試數據經 merge 漏入本地（我嘅衰）— 渲染一律跳過；用 edit 揀該日清空儲存可真刪 */
-  return h.filter(function(r){return !(r.d==="2026-11-26"&&r.w===116.8&&r.bf===22.9);});}
+function dayRec(dk){
+  /* 合併本地＋雲端快取（hd_cloud）嗰日記錄：per-item/per-field/per-ts，邊個新用邊個
+     — iOS 甩 localStorage 都可以由雲還原 history（11-29 改制：雲端為準） */
+  var local=null,cloud=null;
+  try{local=JSON.parse(localStorage.getItem("hd_day_"+dk));}catch(e){}
+  var cm=null;try{cm=JSON.parse(localStorage.getItem("hd_cloud"))||{};}catch(e){}
+  cloud=cm[dk]||null;
+  if(!cloud)return local||null;
+  if(!local)return cloud;
+  var m={items:{},
+    protein:(local.protein&&(local.protein.ts||0)>((cloud.protein||{}).ts||0))?local.protein:(cloud.protein||local.protein||{sum:0,log:[],ts:0}),
+    water:(local.water&&(local.water.ts||0)>((cloud.water||{}).ts||0))?local.water:(cloud.water||local.water||{ml:0,ts:0}),
+    meas:{},health:local.health||cloud.health};
+  var ids={};var k;
+  for(k in local.items||{})ids[k]=1;for(k in cloud.items||{})ids[k]=1;
+  for(k in ids){var a=local.items[k],b=cloud.items[k];var pick=(!a||(b&&(b.ts||0)>(a.ts||0)))?b:a;if(pick)m.items[k]=pick;}
+  for(k in cloud.meas||{}){var a2=local.meas&&local.meas[k],b2=cloud.meas[k];if(!a2||(b2.ts||0)>(a2.ts||0))m.meas[k]=b2;}
+  for(k in local.meas||{}){var a3=m.meas[k],b3=local.meas[k];if(!a3||(b3.ts||0)>(a3.ts||0))m.meas[k]=b3;}
+  return m;
+}
+function histW(){
+  /* 體重歷史：由 dayRec（本地∪雲）掃 200 日 — 唔再依賴 hd_hist */
+  var out=[];
+  for(var i=0;i<200;i++){var dk=daysAgoKey(i);var dd=dayRec(dk);
+    if(dd&&dd.meas&&dd.meas.weight){var mm=dd.meas;
+      out.push({d:dk,w:mm.weight.v,bf:mm.bf?mm.bf.v:null,muscle:mm.muscle?mm.muscle.v:null,
+        water:mm.water?mm.water.v:null,visceral:mm.visceral?mm.visceral.v:null,waist:mm.waist?mm.waist.v:null});}
+  }
+  out.sort(function(a,b){return a.d<b.d?-1:1;});
+  /* 11-26 116.8/22.9＝深夜測試數據漏入（我嘅衰）— 渲染跳過 */
+  return out.filter(function(r){return !(r.d==="2026-11-26"&&r.w===116.8&&r.bf===22.9);});
+}
 function fmt1(x){return (x===null||x===undefined||x==="")?"–":(+x).toFixed(1);}
 /* 蛋白 target＝最新量度體重(kg)×1.2，隨減重浮動；無量度數據 fallback 64g */
 function protTarget(){var h=histW();var w=h.length?h[h.length-1].w:null;return w?Math.round(w*0.45359237*PROT_KG_MULT):64;}
@@ -602,7 +629,7 @@ function guardBanners(){
   var latest=h.length?h[h.length-1].w:null;
   if(latest&&latest<=WEIGHT_FLOOR)out.push(["red","⛔ 已到 "+latest.toFixed(1)+" lbs — 110-111 hard stop，轉 maintenance，唔准再低。"]);
   var last=null;
-  for(var i=0;i<60;i++){var dk=daysAgoKey(i);try{var dd=JSON.parse(localStorage.getItem("hd_day_"+dk));if(dd&&dd.items&&dd.items.period&&dd.items.period.v){last=dk;break;}}catch(e){}}
+  for(var i=0;i<60;i++){var dk=daysAgoKey(i);var dd=dayRec(dk);if(dd&&dd.items&&dd.items.period&&dd.items.period.v){last=dk;break;}}
   if(last){var nDays=(new Date(todayKey().replace(/-/g,"/"))-new Date(last.replace(/-/g,"/")))/86400e3;
     if(nDays>35)out.push(["amber","🟠 上次月經 "+last+"（"+nDays+" 日前）>35 日 — 停損條款：即刻 maintenance＋搵醫生。"]);}
   return out;
@@ -611,8 +638,7 @@ function guardBanners(){
 /* ---------- streaks ---------- */
 function streakOf(pred){
   var n=0;
-  for(var i=0;i<30;i++){var dk=daysAgoKey(i);var dd=null;
-    try{dd=JSON.parse(localStorage.getItem("hd_day_"+dk));}catch(e){}
+  for(var i=0;i<30;i++){var dk=daysAgoKey(i);var dd=dayRec(dk);
     if(pred(dd,dk)){n++;}else if(i>0){break;}
   }return n;
 }
@@ -1024,7 +1050,7 @@ function render(){
   var cols=[["熄燈","lights"],["蛋白","protein"],["運動","workout"],["便便","poop"],["水","water"],["薯片","chips"]];
   var ht="<tr><th>日期</th>";cols.forEach(function(c){ht+="<th>"+c[0]+"</th>";});ht+="</tr>";
   for(var i=13;i>=0;i--){
-    var dk=daysAgoKey(i);var dd=null;try{dd=JSON.parse(localStorage.getItem("hd_day_"+dk));}catch(e){}
+    var dk=daysAgoKey(i);var dd=dayRec(dk);
     ht+="<tr><td>"+dk.slice(5)+" <span class=small>週"+WD(new Date(dk.replace(/-/g,"/")).getDay())+"</span></td>";
     cols.forEach(function(c){
       var mark='<span class="na">–</span>';
