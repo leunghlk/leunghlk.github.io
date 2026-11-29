@@ -1093,8 +1093,9 @@ function renderMeasHist(){
 var CHIPSEQ=["none","x1","x2","family"];
 var POOPSEQ=["ok","hard","none"];
 document.addEventListener("click",function(e){
-  var t=e.target;
-  if(!t.classList||!t.classList.contains("rtick"))return;
+  /* ⭐11-29 fix：㩒中入面個字（inner span）都要行 — 用 closest 爬上 .rtick */
+  var t=e.target&&e.target.closest?e.target.closest(".rtick"):null;
+  if(!t)return;
   var dk=t.dataset.d,k=t.dataset.k;
   var seq=k==="chips"?CHIPSEQ:POOPSEQ;
   var cur=dayRec(dk);var cv=cur&&cur.items&&cur.items[k]?cur.items[k].v:null;
