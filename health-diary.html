@@ -54,6 +54,8 @@ h2 .ic{width:30px;height:30px;border-radius:10px;display:inline-flex;align-items
 .dot.ok{background:var(--green);} .dot.wait{background:var(--amber);} .dot.err{background:var(--red);}
 #tip{position:fixed;z-index:99;background:var(--ink);color:var(--card);font-size:12.5px;padding:7px 10px;border-radius:10px;pointer-events:none;display:none;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.25);font-weight:600;}
 .tp{cursor:pointer;}
+.rtick{cursor:pointer;display:inline-block;padding:2px 5px;border-radius:7px;}
+.rtick:active{background:var(--mint);}
 /* hero */
 .hero{background:linear-gradient(135deg,var(--green-d),var(--green) 70%);border:none;color:#fff;padding:16px;}
 .hero .sub2{color:rgba(255,255,255,.85);font-size:12.5px;}
@@ -262,6 +264,7 @@ code{background:var(--mint);border-radius:6px;padding:1px 6px;font-size:12px;}
     <div class="card">
       <h2><span class="ic">🗓</span>近 14 日</h2>
       <div style="overflow-x:auto;"><table class="hist" id="hist"></table></div>
+      <div class="small" style="margin-top:8px;">💡 往日嘅便便／薯片格可以㩒一下循環切換補剔（便便：–→順→硬→冇｜薯片：–→冇→細包×1→×2→家庭裝❌）。今日嗰行照用上面 checklist。</div>
     </div>
   </div>
 
@@ -1057,8 +1060,17 @@ function render(){
       if(dd){
         if(c[1]==="protein")mark=dd.protein&&dd.protein.sum>=protTarget()?'<span class="yes">✓</span>':(dd.protein&&dd.protein.sum>0?'<span class="no">'+dd.protein.sum+'g</span>':'<span class="na">–</span>');
         else if(c[1]==="water")mark=dd.water&&dd.water.ml>=WATER_TARGET?'<span class="yes">✓</span>':(dd.water&&dd.water.ml>0?'<span class="no">'+dd.water.ml+'</span>':'<span class="na">–</span>');
-        else if(c[1]==="poop"){var pv=dd.items&&dd.items.poop?dd.items.poop.v:null;mark=pv==="ok"?'<span class="yes">順</span>':(pv==="hard"?'<span class="no">硬</span>':(pv==="none"?'<span class="no">冇</span>':'<span class="na">–</span>'));}
-        else if(c[1]==="chips"){var cv=dd.items&&dd.items.chips?dd.items.chips.v:null;mark=cv==="family"?'<span class="no">家庭裝</span>':(cv==="none"?'<span class="yes">冇</span>':(cv?'<span style="color:var(--amber)">'+cv+"</span>":'<span class="na">–</span>'));}
+        else if(c[1]==="poop"){
+          var pv=dd.items&&dd.items.poop?dd.items.poop.v:null;
+          if(i>0)mark='<span class="rtick" data-d="'+dk+'" data-k="poop">'+(pv==="ok"?'<span class="yes">順</span>':(pv==="hard"?'<span class="no">硬</span>':(pv==="none"?'<span class="no">冇</span>':'<span class="na">–</span>')))+'</span>';
+          else mark=pv==="ok"?'<span class="yes">順</span>':(pv==="hard"?'<span class="no">硬</span>':(pv==="none"?'<span class="no">冇</span>':'<span class="na">–</span>'));
+        }
+        else if(c[1]==="chips"){
+          var cv=dd.items&&dd.items.chips?dd.items.chips.v:null;
+          var chipMark=function(v){return v==="family"?'<span class="no">家庭裝</span>':(v==="none"?'<span class="yes">冇</span>':(v?'<span style="color:var(--amber)">'+v+"</span>":'<span class="na">–</span>'));};
+          if(i>0)mark='<span class="rtick" data-d="'+dk+'" data-k="chips">'+chipMark(cv)+'</span>';
+          else mark=chipMark(cv);
+        }
         else mark=doneOn(dd,c[1])?'<span class="yes">✓</span>':'<span class="na">–</span>';
       }
       ht+="<td>"+mark+"</td>";
@@ -1076,6 +1088,25 @@ function renderMeasHist(){
   h.forEach(function(r){ht+="<tr onclick=\"editRow('"+r.d+"')\" style=\"cursor:pointer;\"><td>"+r.d.slice(5)+" ✎</td><td><b>"+fmt1(r.w)+"</b></td><td>"+fmt1(r.bf)+"</td><td>"+fmt1(r.muscle)+"</td><td>"+fmt1(r.water)+"</td><td>"+fmt1(r.visceral)+"</td><td>"+fmt1(r.waist)+"</td></tr>";});
   el.innerHTML=ht;
 }
+
+/* ---------- retro-tick：往日便便／薯片格循環切換（寫本地＋hd_cloud＋KV） ---------- */
+var CHIPSEQ=["none","x1","x2","family"];
+var POOPSEQ=["ok","hard","none"];
+document.addEventListener("click",function(e){
+  var t=e.target;
+  if(!t.classList||!t.classList.contains("rtick"))return;
+  var dk=t.dataset.d,k=t.dataset.k;
+  var seq=k==="chips"?CHIPSEQ:POOPSEQ;
+  var cur=dayRec(dk);var cv=cur&&cur.items&&cur.items[k]?cur.items[k].v:null;
+  var idx=cv==null?-1:seq.indexOf(cv);
+  var nv=seq[(idx+1)%seq.length];
+  var entry={v:nv,ts:Date.now()};
+  try{var dd=JSON.parse(localStorage.getItem("hd_day_"+dk))||{items:{},protein:{sum:0,log:[],ts:0},water:{ml:0,ts:0}};dd.items=dd.items||{};dd.items[k]=entry;localStorage.setItem("hd_day_"+dk,JSON.stringify(dd));}catch(e){}
+  try{var cm=JSON.parse(localStorage.getItem("hd_cloud"))||{};if(cm[dk]){cm[dk].items=cm[dk].items||{};cm[dk].items[k]=entry;localStorage.setItem("hd_cloud",JSON.stringify(cm));}}catch(e){}
+  var patch={};patch[k]=entry;
+  fetch(WORKER+"/api/day",{method:"POST",headers:kvHeaders(),body:JSON.stringify({d:dk,patch:patch})}).catch(function(){});
+  render();
+});
 
 /* ---------- boot ---------- */
 var tipEl=document.getElementById("tip");
