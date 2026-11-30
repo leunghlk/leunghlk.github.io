@@ -472,7 +472,7 @@ function pushKV(){
   var patch={};for(var k in D.items){patch[k]={v:D.items[k].v,ts:D.items[k].ts||0};}
   fetch(WORKER+"/api/day",{method:"POST",headers:kvHeaders(),body:JSON.stringify({d:todayKey(),patch:patch,protein:D.protein,water:D.water})})
   .then(function(r){if(!r.ok)throw 0;return r.json();})
-  .then(function(){setDot("ok","已同步");})
+  .then(function(){setDot("ok","已同步");outboxFlush();})
   .catch(function(){setDot("err","離線（本地已存）");});
 }
 function pullKV(){
@@ -558,7 +558,10 @@ function saveMeas(){
     if(dSel===todayKey()){note.textContent="全空＝刪除只適用於揀咗舊日期";return;}
     localStorage.setItem("hd_hist",JSON.stringify(histW().filter(function(r){return r.d!==dSel;})));
     try{var dd=JSON.parse(localStorage.getItem("hd_day_"+dSel));if(dd){delete dd.meas;localStorage.setItem("hd_day_"+dSel,JSON.stringify(dd));}}catch(e){}
-    fetch(WORKER+"/api/meas",{method:"POST",headers:kvHeaders(),body:JSON.stringify({d:dSel,fields:{weight:{v:null},bf:{v:null},muscle:{v:null},water:{v:null},visceral:{v:null},waist:{v:null}}})}).catch(function(){});
+    var delPayload={path:"/api/meas",body:JSON.stringify({d:dSel,fields:{weight:{v:null},bf:{v:null},muscle:{v:null},water:{v:null},visceral:{v:null},waist:{v:null}}})};
+    fetch(WORKER+delPayload.path,{method:"POST",headers:kvHeaders(),body:delPayload.body})
+      .then(function(r){if(!r.ok)throw 0;})
+      .catch(function(){outboxAdd(delPayload.path,delPayload.body);});
     render();note.textContent=dSel.slice(5)+" 該行已刪 ✓";return;
   }
   if(dSel===todayKey()){
@@ -575,7 +578,10 @@ function saveMeas(){
     localStorage.setItem("hd_hist",JSON.stringify(h2));
     render();note.textContent=dSel.slice(5)+" 已更新 ✓";
   }
-  fetch(WORKER+"/api/meas",{method:"POST",headers:kvHeaders(),body:JSON.stringify({d:dSel,fields:f})}).catch(function(){});
+  var measPayload={path:"/api/meas",body:JSON.stringify({d:dSel,fields:f})};
+  fetch(WORKER+measPayload.path,{method:"POST",headers:kvHeaders(),body:measPayload.body})
+    .then(function(r){if(!r.ok)throw 0;})
+    .catch(function(){outboxAdd(measPayload.path,measPayload.body);});
 }
 function onDatePick(){
   var dSel=document.getElementById("m_date").value;
@@ -1105,9 +1111,37 @@ document.addEventListener("click",function(e){
   try{var dd=JSON.parse(localStorage.getItem("hd_day_"+dk))||{items:{},protein:{sum:0,log:[],ts:0},water:{ml:0,ts:0}};dd.items=dd.items||{};dd.items[k]=entry;localStorage.setItem("hd_day_"+dk,JSON.stringify(dd));}catch(e){}
   try{var cm=JSON.parse(localStorage.getItem("hd_cloud"))||{};if(cm[dk]){cm[dk].items=cm[dk].items||{};cm[dk].items[k]=entry;localStorage.setItem("hd_cloud",JSON.stringify(cm));}}catch(e){}
   var patch={};patch[k]=entry;
-  fetch(WORKER+"/api/day",{method:"POST",headers:kvHeaders(),body:JSON.stringify({d:dk,patch:patch})}).catch(function(){});
+  var rtPayload={path:"/api/day",body:JSON.stringify({d:dk,patch:patch})};
+  fetch(WORKER+rtPayload.path,{method:"POST",headers:kvHeaders(),body:rtPayload.body})
+    .then(function(r){if(!r.ok)throw 0;})
+    .catch(function(){outboxAdd(rtPayload.path,rtPayload.body);});
   render();
 });
+
+/* ---------- outbox：POST 失敗入隊，開頁／下次成功補送（11-29 加制 — 之前靜默 fail 會蝕數） ---------- */
+function outboxAdd(path,bodyStr){
+  try{var q=JSON.parse(localStorage.getItem("hd_outbox"))||[];
+      q.push({path:path,body:bodyStr});
+      localStorage.setItem("hd_outbox",JSON.stringify(q));
+      setDot("err","離線（數據已存，自動補送）");}catch(e){}
+}
+function outboxFlush(){
+  var q=null;
+  try{q=JSON.parse(localStorage.getItem("hd_outbox"))||[];}catch(e){return;}
+  if(!q.length)return;
+  var rest=q,failed=[];
+  (function step(){
+    if(!rest.length){
+      try{localStorage.setItem("hd_outbox",JSON.stringify(failed));}catch(e){}
+      if(!failed.length)setDot("ok","已同步（補送完成）");
+      return;
+    }
+    var p=rest.shift();
+    fetch(WORKER+p.path,{method:"POST",headers:kvHeaders(),body:p.body})
+      .then(function(r){if(!r.ok)throw 0;step();})
+      .catch(function(){failed.push(p);step();});
+  })();
+}
 
 /* ---------- boot ---------- */
 var tipEl=document.getElementById("tip");
