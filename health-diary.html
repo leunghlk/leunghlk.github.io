@@ -396,7 +396,7 @@ code{background:var(--mint);border-radius:6px;padding:1px 6px;font-size:12px;}
 var WORKER = "https://health-diary-sync.leunghlk.workers.dev";
 var DIARY_KEY = "1ea6694cef20345a6d18bc7ce550cab0";
 var LADDER = [["2026-11-26","00:30"],["2026-12-10","23:45"],["2026-12-24","23:15"]];
-var MAINT = [["2026-12-04","2026-12-08"]];
+var MAINT = [["2026-12-04","2026-12-07"]];
 var START = "2026-11-26";
 var GOAL_FROM = "2027-02-10", GOAL_TO = "2027-03-01";
 var PROT_KG_MULT = 1.2, WATER_TARGET = 2000, STEPS_TARGET = 8000, WEIGHT_FLOOR = 111;
@@ -654,7 +654,7 @@ function streakOf(pred){
 
 /* ---------- task / videos（分開制：跑日朝早照操 weight，上肢/輕 core 留腳力） ---------- */
 function taskFor(wd,maint){
-  if(maint)return {t:"🐰 重慶二人行 · maintenance 週（12/4-8）",b:"山城上斜落斜，旅行本身已經係大運動量 — <b>行夠路就算達標</b>，唔使操、唔使跑。<br><b>可選</b>：酒店 gym 跑步機 <b>斜度 5-8% 快行 20-30 分鐘</b>（斜行好過平跑，赤字靚）×2-3 次；房內 10 分鐘 bodyweight 都得。<br><span class=small>呢週目標＝維持唔加脂，唔係減。照食照玩，12-9 番嚟先落返缺口。</span>",v:[["▶ 跑步機斜行（incline walk）點行先有效","https://www.youtube.com/results?search_query=treadmill+incline+walking+workout+beginner"],["▶ 酒店 10 分鐘 bodyweight（免得運）","https://www.youtube.com/results?search_query=10+minute+hotel+room+workout+no+equipment"],["▶ 夜遊返嚟：10 分鐘 full body stretch","https://youtu.be/IlHgLYdt3kc"]]};
+  if(maint)return {t:"🐰 重慶二人行 · maintenance 週（12/4-7，12/7 下晝返港）",b:"山城上斜落斜，旅行本身已經係大運動量 — <b>行夠路就算達標</b>，唔使操、唔使跑。<br><b>可選</b>：酒店 gym 跑步機 <b>斜度 5-8% 快行 20-30 分鐘</b>（斜行好過平跑，赤字靚）×2-3 次；房內 10 分鐘 bodyweight 都得。<br><span class=small>呢週目標＝維持唔加脂，唔係減。照食照玩，12/8（二）朝早舉鐵 B 開波，晚上跑返 6km。</span>",v:[["▶ 跑步機斜行（incline walk）點行先有效","https://www.youtube.com/results?search_query=treadmill+incline+walking+workout+beginner"],["▶ 酒店 10 分鐘 bodyweight（免得運）","https://www.youtube.com/results?search_query=10+minute+hotel+room+workout+no+equipment"],["▶ 夜遊返嚟：10 分鐘 full body stretch","https://youtu.be/IlHgLYdt3kc"]]};
   switch(wd){
     case 0:return {t:"🏋️ 舉鐵 A · 臀腿後鏈（朝早 30 分鐘）",b:"Hip thrust 4×12-15 · Dumbbell RDL 4×10 · 窄距 goblet squat 4×8-12 · Reverse lunge 3×10/邊 · Plank 3×45s<br><span class=small>記錄重量×次數；頂 range 加 2.5kg。❌ 唔好 sumo squat（內側會大）</span>",v:[["▶ 30 min glutes＋hamstrings dumbbell workout（跟住做）","https://youtu.be/8BYQi47XF5g"],["Hip thrust 姿勢","https://www.youtube.com/results?search_query=hip+thrust+proper+form+at+home"],["Dumbbell RDL 姿勢","https://www.youtube.com/results?search_query=dumbbell+romanian+deadlift+form"],["Reverse lunge 姿勢","https://www.youtube.com/results?search_query=reverse+lunge+proper+form"]]};
     case 1:return {t:"🏋️ 舉鐵 B · 上肢（朝早）＋ 🏃 晚上跑 6km",b:"朝早：Push-up 遞進 4×(max−2) · Row 4×10-12 · Pike push-up 3×8 · 手臂 3×12<br>晚上 18:15 放工 → 叮叮 → 換衫 → <b>添馬公園向西 3km U-turn 6km</b>＋尾段 strides",v:[["▶ MadFit 30 min dumbbell upper body（朝早跟住做）","https://youtu.be/Y6Yee3k2RDk"],["Push-up 遞進教學","https://www.youtube.com/results?search_query=push+up+progression+beginners+MadFit"],["▶ 跑前 5 分鐘 dynamic warm-up（晚上開跑前）","https://youtu.be/3WUtJxLv-wI"],["▶ 跑後 10 分鐘 stretch","https://youtu.be/FbmLx-PahO4"]]};
@@ -970,7 +970,7 @@ function render(){
   document.getElementById("goaldates").textContent="達標窗 "+GOAL_FROM.slice(5)+" → "+GOAL_TO.slice(5);
   /* banners */
   var bs=[];
-  if(inMaint())bs.push(["amber","🐰 12/4-8 重慶二人行 — maintenance 週：照食照玩，保持 8k 步＋日日開 diary。"]);
+  if(inMaint())bs.push(["amber","🐰 12/4-7 重慶二人行（12/7 下晝返港）— maintenance 週：照食照玩，行夠路就達標。12/8 番全速。"]);
   guardBanners().forEach(function(b){bs.push(b);});
   document.getElementById("banners").innerHTML=bs.map(function(b){return '<div class="banner '+b[0]+'">'+b[1]+"</div>";}).join("");
   /* task（⭐taskFor 用 Mon=0 制；JS getDay() 係 Sun=0 — (wd+6)%7 轉換，11-27 修正 bug：之前所有任務錯一日） */
