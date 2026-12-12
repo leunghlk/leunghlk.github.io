@@ -392,6 +392,21 @@ code{background:var(--mint);border-radius:6px;padding:1px 6px;font-size:12px;}
 <div id="tip"></div>
 
 <script>
+/* ---------- 12-12 全域錯誤陷阱：任何爆錯→頁面紅 banner＋POST /api/err 落 KV（隔空讀 stack） ---------- */
+var HD_ERR_SEEN={};
+function reportErr(msg,stack){
+  try{
+    if(HD_ERR_SEEN[msg])return; HD_ERR_SEEN[msg]=1;
+    var bx=document.getElementById("banners");
+    if(bx){var d0=document.createElement("div");d0.className="banner red";d0.textContent="🐞 頁面錯誤（已自動回報）："+msg;bx.insertBefore(d0,bx.firstChild);}
+    if(typeof WORKER==="string"&&typeof kvHeaders==="function"){
+      fetch(WORKER+"/api/err",{method:"POST",headers:kvHeaders(),body:JSON.stringify({msg:String(msg).slice(0,500),stack:String(stack||"").slice(0,1500)})}).catch(function(){});
+    }
+  }catch(e){}
+}
+window.addEventListener("error",function(ev){reportErr(ev.message+(ev.lineno?" @line "+ev.lineno:""),ev.error&&ev.error.stack);});
+window.addEventListener("unhandledrejection",function(ev){var r=ev.reason;reportErr("promise: "+((r&&r.message)||r),(r&&r.stack)||"");});
+function sec(name,fn){try{fn();}catch(e){reportErr("render["+name+"] "+((e&&e.message)||e),(e&&e.stack)||"");}}
 /* ---------- config（同 ~/health-diary/config.json 保持一致） ---------- */
 var WORKER = "https://health-diary-sync.leunghlk.workers.dev";
 var DIARY_KEY = "1ea6694cef20345a6d18bc7ce550cab0";
@@ -968,134 +983,151 @@ function renderWeekLib(){
 /* ---------- render ---------- */
 function WD(zh){return ["日","一","二","三","四","五","六"][zh];}
 function render(){
-  var tk=todayKey(),n=now(),wd=n.getDay();
-  document.getElementById("dateline").textContent=tk.slice(5)+" · 週"+WD(wd)+(n.getHours()<4?"（凌晨＝昨晚）":"");
-  var wk=weekNo();
-  document.getElementById("wkno").textContent=wk;
-  document.getElementById("wkbar").style.width=(wk/14*100)+"%";
-  document.getElementById("wkrange").textContent="第 "+wk+" 週";
-  document.getElementById("goaldates").textContent="達標窗 "+GOAL_FROM.slice(5)+" → "+GOAL_TO.slice(5);
-  /* banners */
-  var bs=[];
-  if(inMaint())bs.push(["amber","🐰 12/4-7 重慶二人行（12/7 下晝返港）— maintenance 週：照食照玩，行夠路就達標。12/8 番全速。"]);
-  guardBanners().forEach(function(b){bs.push(b);});
-  document.getElementById("banners").innerHTML=bs.map(function(b){return '<div class="banner '+b[0]+'">'+b[1]+"</div>";}).join("");
-  /* task（⭐taskFor 用 Mon=0 制；JS getDay() 係 Sun=0 — (wd+6)%7 轉換，11-27 修正 bug：之前所有任務錯一日） */
-  var wd0=(wd+6)%7;
-  var T=taskFor(wd0,inMaint());
-  document.getElementById("taskbody").innerHTML='<div class="tt">'+T.t+"</div>"+T.b;
-  document.getElementById("taskvideos").innerHTML=(T.v||[]).map(function(v){return '<a href="'+v[1]+'" target="_blank" rel="noopener">'+v[0]+" ↗</a>";}).join("");
-  renderWeekLib();
-  /* checklist */
-  var h="";
-  listDef().forEach(function(it){
-    var cur=D.items[it.id];var done=cur&&cur.v;
-    h+='<div class="item'+(done?" done":"")+'" data-id="'+it.id+'">';
-    if(it.seg){
-      h+='<div style="flex:1;"><div class="txt">'+it.t+'</div>'+(it.m?'<div class="meta">'+it.m+"</div>":"")+'</div><div class="seg">';
-      it.seg.forEach(function(s,i){var on=cur&&cur.v===it.segv[i];
-        h+='<button class="'+(on?"on":"")+(it.segv[i]==="family"?" redopt":"")+'" onclick="segTick(\''+it.id+'\',this,\''+it.segv[i]+'\',\''+s+'\')">'+s+"</button>";});
-      h+="</div>";
-    }else{
-      h+='<div class="box" onclick="tick(\''+it.id+'\')">✓</div><div style="flex:1;" onclick="tick(\''+it.id+'\')"><div class="txt">'+it.t+"</div>"+(it.m?'<div class="meta">'+it.m+"</div>":"")+"</div>";
-    }
-    h+="</div>";
+  /* 12-12 分段制：每段 sec() 獨立 try/catch — 一段爆只會紅 banner 報告嗰段，其餘照 render（之前一段爆＝全頁死） */
+  var n=now(),wd=n.getDay(),p=0,pt=64,w=0;
+  sec("date-week",function(){
+    var tk=todayKey();
+    document.getElementById("dateline").textContent=tk.slice(5)+" · 週"+WD(wd)+(n.getHours()<4?"（凌晨＝昨晚）":"");
+    var wk=weekNo();
+    document.getElementById("wkno").textContent=wk;
+    document.getElementById("wkbar").style.width=(wk/14*100)+"%";
+    document.getElementById("wkrange").textContent="第 "+wk+" 週";
+    document.getElementById("goaldates").textContent="達標窗 "+GOAL_FROM.slice(5)+" → "+GOAL_TO.slice(5);
   });
-  document.getElementById("checklist").innerHTML=h;
-  /* protein */
-  var p=D.protein&&D.protein.sum?D.protein.sum:0;
-  var pt=protTarget();
-  var ppill=document.getElementById("protpill");if(ppill)ppill.textContent="🥩 "+pt+"g/日（體重×1.2）";
-  document.getElementById("prot").textContent=p+"g";
-  document.getElementById("protbar").style.width=Math.min(100,p/pt*100)+"%";
-  document.getElementById("prothint").textContent=p>=pt?"達標 ✓":"仲差 "+(pt-p)+"g";
-  var ptLbl=document.getElementById("prottgt");if(ptLbl)ptLbl.textContent="目標 "+pt+"g（體重×1.2）";
-  document.getElementById("protchips").innerHTML=PROT_PRESETS.map(function(x){return '<button onclick="addProt('+x[1]+',\''+x[0]+'\')">+'+x[1]+"g · "+x[0]+"</button>";}).join("");
-  document.getElementById("protlog").textContent=D.protein&&D.protein.log.length?("今日："+D.protein.log.map(function(l){return l.label+"+"+l.g;}).join(" · ")):"";
-  /* water */
-  var w=D.water&&D.water.ml?D.water.ml:0;
-  document.getElementById("waterml").textContent=w+"ml";
-  document.getElementById("waterbar").style.width=Math.min(100,w/WATER_TARGET*100)+"%";
-  /* hero summary strip */
-  var tickCount=0;listDef().forEach(function(it){if(D.items[it.id]&&D.items[it.id].v)tickCount++;});
-  document.getElementById("s_checks").textContent=tickCount+"/"+listDef().length;
-  document.getElementById("s_prot").textContent=p+"g"+(p>=protTarget()?" ✓":"");
-  document.getElementById("s_water").textContent=w+"ml";
-  document.getElementById("s_lights").textContent=tonightLights();
-  /* meas form */
-  var map={m_weight:"weight",m_bf:"bf",m_muscle:"muscle",m_water:"water",m_visceral:"visceral",m_waist:"waist"};
-  for(var id in map){var el=document.getElementById(id);if(document.activeElement!==el)el.value=(D.meas&&D.meas[map[id]])?D.meas[map[id]].v:"";}
-  if(D.health&&D.health.steps)document.getElementById("measNote").textContent="❤️ Health sync：步數 "+D.health.steps+"｜運動 "+(D.health.exercise_min||0)+" min";
-  /* trend（體重／體脂 toggle，TREND 由 setTrend 控制） */
-  var svg="";
-  var all=histW();
-  var hw=TREND==="w"?all.filter(function(r){return r.w!=null;}):all.filter(function(r){return r.bf!=null;});
-  var valf=TREND==="w"?function(r){return r.w;}:function(r){return r.bf;};
-  document.getElementById("tb_tw").className=TREND==="w"?"on":"";
-  document.getElementById("tb_tbf").className=TREND==="bf"?"on":"";
-  if(hw.length>=2){
-    var ws=hw.map(valf);var mn=Math.min.apply(null,ws)-0.4,mx=Math.max.apply(null,ws)+0.4;
-    var P=hw.map(function(r,i){var x=20+i/(hw.length-1)*560;var y=80-(valf(r)-mn)/(mx-mn)*62;return [x,y.toFixed(1)];});
-    var line=P.map(function(pt){return pt[0]+","+pt[1];}).join(" ");
-    var area="20,92 "+line+" "+P[P.length-1][0]+",92";
-    var floorV=TREND==="w"?WEIGHT_FLOOR:19;
-    var floorY=(80-(floorV-mn)/(mx-mn)*62).toFixed(1);
-    var hex=TREND==="w"?"#0e9f5c":"#c47a08";
-    var cv=TREND==="w"?"green":"amber";
-    svg='<defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+hex+'"/><stop offset="1" stop-color="'+hex+'" stop-opacity="0"/></linearGradient></defs>';
-    svg+='<polygon points="'+area+'" fill="url(#g1)" opacity="0.25"/>';
-    svg+='<polyline points="'+line+'" fill="none" stroke="var(--'+cv+')" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
-    /* hover/tap hit layer（透明 r=10）＋視覺細點 */
-    svg+=P.map(function(pt,i){var r=hw[i];return '<circle class="tp" cx="'+pt[0]+'" cy="'+pt[1]+'" r="10" fill="transparent" data-d="'+r.d+'" data-w="'+(r.w!=null?r.w:"")+'" data-bf="'+(r.bf==null?"":r.bf)+'" data-m="'+TREND+'"/>';}).join("");
-    svg+=P.map(function(pt){return '<circle cx="'+pt[0]+'" cy="'+pt[1]+'" r="3.5" fill="var(--'+cv+')" stroke="var(--card)" stroke-width="1.5"/>';}).join("");
-    svg+='<line x1="0" y1="'+floorY+'" x2="600" y2="'+floorY+'" stroke="var(--'+(TREND==="w"?"red":"amber")+')" stroke-dasharray="6,5" stroke-width="1.4" opacity=".7"/>';
-    document.getElementById("trendlabel").textContent=(TREND==="w"?"體重歷史":"體脂% 歷史")+"（"+hw[0].d.slice(5)+" → "+hw[hw.length-1].d.slice(5)+"）· "+(TREND==="w"?"紅虛線＝111 底線":"橙虛線＝19% 目標");
-  }else{
-    svg='<text x="300" y="48" text-anchor="middle" fill="var(--sub)" font-size="14">填幾日 measurements 就有趨勢</text>';
-    document.getElementById("trendlabel").textContent="";
-  }
-  document.getElementById("trend").innerHTML=svg;
-  /* streaks */
-  var doneOn=function(dd,f){return dd&&dd.items&&dd.items[f]&&dd.items[f].v;};
-  var protOk=function(dd){return dd&&dd.protein&&dd.protein.sum>=protTarget();};
-  document.getElementById("streaks").innerHTML=
-    '<div class="s"><b>'+streakOf(function(dd){return doneOn(dd,"lights");})+' 日</b>熄燈達標</div>'+
-    '<div class="s"><b>'+streakOf(protOk)+' 日</b>蛋白 ≥'+protTarget()+'g</div>'+
-    '<div class="s"><b>'+streakOf(function(dd){return doneOn(dd,"workout");})+' 日</b>運動</div>'+
-    '<div class="s"><b>'+streakOf(function(dd){return dd&&dd.items&&dd.items.poop&&dd.items.poop.v==="ok";})+' 日</b>便便順</div>';
-  /* history */
-  var cols=[["熄燈","lights"],["蛋白","protein"],["運動","workout"],["便便","poop"],["水","water"],["薯片","chips"]];
-  var ht="<tr><th>日期</th>";cols.forEach(function(c){ht+="<th>"+c[0]+"</th>";});ht+="</tr>";
-  for(var i=13;i>=0;i--){
-    var dk=daysAgoKey(i);var dd=dayRec(dk);
-    ht+="<tr><td>"+dk.slice(5)+" <span class=small>週"+WD(new Date(dk.replace(/-/g,"/")).getDay())+"</span></td>";
-    cols.forEach(function(c){
-      var mark='<span class="na">–</span>';
-      if(dd){
-        if(c[1]==="protein")mark=dd.protein&&dd.protein.sum>=protTarget()?'<span class="yes">✓</span>':(dd.protein&&dd.protein.sum>0?'<span class="no">'+dd.protein.sum+'g</span>':'<span class="na">–</span>');
-        else if(c[1]==="water")mark=dd.water&&dd.water.ml>=WATER_TARGET?'<span class="yes">✓</span>':(dd.water&&dd.water.ml>0?'<span class="no">'+dd.water.ml+'</span>':'<span class="na">–</span>');
-        else if(c[1]==="poop"){
-          var pv=dd.items&&dd.items.poop?dd.items.poop.v:null;
-          if(i>0)mark='<span class="rtick" data-d="'+dk+'" data-k="poop">'+(pv==="ok"?'<span class="yes">順</span>':(pv==="hard"?'<span class="no">硬</span>':(pv==="none"?'<span class="no">冇</span>':'<span class="na">–</span>')))+'</span>';
-          else mark=pv==="ok"?'<span class="yes">順</span>':(pv==="hard"?'<span class="no">硬</span>':(pv==="none"?'<span class="no">冇</span>':'<span class="na">–</span>'));
-        }
-        else if(c[1]==="chips"){
-          var cv=dd.items&&dd.items.chips?dd.items.chips.v:null;
-          /* 12-12 fix：以前直接顯示 raw v（"x1"）— 譯返人話 */
-          var chipLbl={none:"冇",x1:"細包×1",x2:"細包×2",family:"家庭裝"};
-          var chipMark=function(v){return v?((v==="family"?'<span class="no">':(v==="none"?'<span class="yes">':'<span style="color:var(--amber)">'))+(chipLbl[v]||v)+"</span>"):'<span class="na">–</span>';};
-          if(i>0)mark='<span class="rtick" data-d="'+dk+'" data-k="chips">'+chipMark(cv)+'</span>';
-          else mark=chipMark(cv);
-        }
-        else mark=doneOn(dd,c[1])?'<span class="yes">✓</span>':'<span class="na">–</span>';
+  sec("banners",function(){
+    var bs=[];
+    if(inMaint())bs.push(["amber","🐰 12/4-7 重慶二人行（12/7 下晝返港）— maintenance 週：照食照玩，行夠路就達標。12/8 番全速。"]);
+    guardBanners().forEach(function(b){bs.push(b);});
+    document.getElementById("banners").innerHTML=bs.map(function(b){return '<div class="banner '+b[0]+'">'+b[1]+"</div>";}).join("");
+  });
+  /* task（⭐taskFor 用 Mon=0 制；JS getDay() 係 Sun=0 — (wd+6)%7 轉換，11-27 修正 bug：之前所有任務錯一日） */
+  sec("task",function(){
+    var wd0=(wd+6)%7;
+    var T=taskFor(wd0,inMaint());
+    document.getElementById("taskbody").innerHTML='<div class="tt">'+T.t+"</div>"+T.b;
+    document.getElementById("taskvideos").innerHTML=(T.v||[]).map(function(v){return '<a href="'+v[1]+'" target="_blank" rel="noopener">'+v[0]+" ↗</a>";}).join("");
+    renderWeekLib();
+  });
+  sec("checklist",function(){
+    var h="";
+    listDef().forEach(function(it){
+      var cur=D.items[it.id];var done=cur&&cur.v;
+      h+='<div class="item'+(done?" done":"")+'" data-id="'+it.id+'">';
+      if(it.seg){
+        h+='<div style="flex:1;"><div class="txt">'+it.t+'</div>'+(it.m?'<div class="meta">'+it.m+"</div>":"")+'</div><div class="seg">';
+        it.seg.forEach(function(s,i){var on=cur&&cur.v===it.segv[i];
+          h+='<button class="'+(on?"on":"")+(it.segv[i]==="family"?" redopt":"")+'" onclick="segTick(\''+it.id+'\',this,\''+it.segv[i]+'\',\''+s+'\')">'+s+"</button>";});
+        h+="</div>";
+      }else{
+        h+='<div class="box" onclick="tick(\''+it.id+'\')">✓</div><div style="flex:1;" onclick="tick(\''+it.id+'\')"><div class="txt">'+it.t+"</div>"+(it.m?'<div class="meta">'+it.m+"</div>":"")+"</div>";
       }
-      ht+="<td>"+mark+"</td>";
+      h+="</div>";
     });
-    ht+="</tr>";
-  }
-  document.getElementById("hist").innerHTML=ht;
-  renderMeasHist();
+    document.getElementById("checklist").innerHTML=h;
+  });
+  sec("protein",function(){
+    p=D.protein&&D.protein.sum?D.protein.sum:0;
+    pt=protTarget();
+    var ppill=document.getElementById("protpill");if(ppill)ppill.textContent="🥩 "+pt+"g/日（體重×1.2）";
+    document.getElementById("prot").textContent=p+"g";
+    document.getElementById("protbar").style.width=Math.min(100,p/pt*100)+"%";
+    document.getElementById("prothint").textContent=p>=pt?"達標 ✓":"仲差 "+(pt-p)+"g";
+    var ptLbl=document.getElementById("prottgt");if(ptLbl)ptLbl.textContent="目標 "+pt+"g（體重×1.2）";
+    document.getElementById("protchips").innerHTML=PROT_PRESETS.map(function(x){return '<button onclick="addProt('+x[1]+',\''+x[0]+'\')">+'+x[1]+"g · "+x[0]+"</button>";}).join("");
+    document.getElementById("protlog").textContent=D.protein&&D.protein.log.length?("今日："+D.protein.log.map(function(l){return l.label+"+"+l.g;}).join(" · ")):"";
+  });
+  sec("water",function(){
+    w=D.water&&D.water.ml?D.water.ml:0;
+    document.getElementById("waterml").textContent=w+"ml";
+    document.getElementById("waterbar").style.width=Math.min(100,w/WATER_TARGET*100)+"%";
+  });
+  sec("strip",function(){
+    var tickCount=0;listDef().forEach(function(it){if(D.items[it.id]&&D.items[it.id].v)tickCount++;});
+    document.getElementById("s_checks").textContent=tickCount+"/"+listDef().length;
+    document.getElementById("s_prot").textContent=p+"g"+(p>=pt?" ✓":"");
+    document.getElementById("s_water").textContent=w+"ml";
+    document.getElementById("s_lights").textContent=tonightLights();
+  });
+  sec("measform",function(){
+    var map={m_weight:"weight",m_bf:"bf",m_muscle:"muscle",m_water:"water",m_visceral:"visceral",m_waist:"waist"};
+    for(var id in map){var el=document.getElementById(id);if(document.activeElement!==el)el.value=(D.meas&&D.meas[map[id]])?D.meas[map[id]].v:"";}
+    if(D.health&&D.health.steps)document.getElementById("measNote").textContent="❤️ Health sync：步數 "+D.health.steps+"｜運動 "+(D.health.exercise_min||0)+" min";
+  });
+  sec("trend",function(){
+    var svg="";
+    var all=histW();
+    var hw=TREND==="w"?all.filter(function(r){return r.w!=null;}):all.filter(function(r){return r.bf!=null;});
+    var valf=TREND==="w"?function(r){return r.w;}:function(r){return r.bf;};
+    document.getElementById("tb_tw").className=TREND==="w"?"on":"";
+    document.getElementById("tb_tbf").className=TREND==="bf"?"on":"";
+    if(hw.length>=2){
+      var ws=hw.map(valf);var mn=Math.min.apply(null,ws)-0.4,mx=Math.max.apply(null,ws)+0.4;
+      var P=hw.map(function(r,i){var x=20+i/(hw.length-1)*560;var y=80-(valf(r)-mn)/(mx-mn)*62;return [x,y.toFixed(1)];});
+      var line=P.map(function(pt0){return pt0[0]+","+pt0[1];}).join(" ");
+      var area="20,92 "+line+" "+P[P.length-1][0]+",92";
+      var floorV=TREND==="w"?WEIGHT_FLOOR:19;
+      var floorY=(80-(floorV-mn)/(mx-mn)*62).toFixed(1);
+      var hex=TREND==="w"?"#0e9f5c":"#c47a08";
+      var cv=TREND==="w"?"green":"amber";
+      svg='<defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+hex+'"/><stop offset="1" stop-color="'+hex+'" stop-opacity="0"/></linearGradient></defs>';
+      svg+='<polygon points="'+area+'" fill="url(#g1)" opacity="0.25"/>';
+      svg+='<polyline points="'+line+'" fill="none" stroke="var(--'+cv+')" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+      /* hover/tap hit layer（透明 r=10）＋視覺細點 */
+      svg+=P.map(function(pt0,i){var r=hw[i];return '<circle class="tp" cx="'+pt0[0]+'" cy="'+pt0[1]+'" r="10" fill="transparent" data-d="'+r.d+'" data-w="'+(r.w!=null?r.w:"")+'" data-bf="'+(r.bf==null?"":r.bf)+'" data-m="'+TREND+'"/>';}).join("");
+      svg+=P.map(function(pt0){return '<circle cx="'+pt0[0]+'" cy="'+pt0[1]+'" r="3.5" fill="var(--'+cv+')" stroke="var(--card)" stroke-width="1.5"/>';}).join("");
+      svg+='<line x1="0" y1="'+floorY+'" x2="600" y2="'+floorY+'" stroke="var(--'+(TREND==="w"?"red":"amber")+')" stroke-dasharray="6,5" stroke-width="1.4" opacity=".7"/>';
+      document.getElementById("trendlabel").textContent=(TREND==="w"?"體重歷史":"體脂% 歷史")+"（"+hw[0].d.slice(5)+" → "+hw[hw.length-1].d.slice(5)+"）· "+(TREND==="w"?"紅虛線＝111 底線":"橙虛線＝19% 目標");
+    }else{
+      svg='<text x="300" y="48" text-anchor="middle" fill="var(--sub)" font-size="14">填幾日 measurements 就有趨勢</text>';
+      document.getElementById("trendlabel").textContent="";
+    }
+    document.getElementById("trend").innerHTML=svg;
+  });
+  sec("streaks",function(){
+    var doneOn=function(dd,f){return dd&&dd.items&&dd.items[f]&&dd.items[f].v;};
+    var protOk=function(dd){return dd&&dd.protein&&dd.protein.sum>=protTarget();};
+    document.getElementById("streaks").innerHTML=
+      '<div class="s"><b>'+streakOf(function(dd){return doneOn(dd,"lights");})+' 日</b>熄燈達標</div>'+
+      '<div class="s"><b>'+streakOf(protOk)+' 日</b>蛋白 ≥'+protTarget()+'g</div>'+
+      '<div class="s"><b>'+streakOf(function(dd){return doneOn(dd,"workout");})+' 日</b>運動</div>'+
+      '<div class="s"><b>'+streakOf(function(dd){return dd&&dd.items&&dd.items.poop&&dd.items.poop.v==="ok";})+' 日</b>便便順</div>';
+  });
+  sec("hist",function(){
+    var cols=[["熄燈","lights"],["蛋白","protein"],["運動","workout"],["便便","poop"],["水","water"],["薯片","chips"]];
+    var ht="<tr><th>日期</th>";cols.forEach(function(c){ht+="<th>"+c[0]+"</th>";});ht+="</tr>";
+    for(var i=13;i>=0;i--){
+      var dk=daysAgoKey(i);var dd=dayRec(dk);
+      ht+="<tr><td>"+dk.slice(5)+" <span class=small>週"+WD(new Date(dk.replace(/-/g,"/")).getDay())+"</span></td>";
+      cols.forEach(function(c){
+        var mark='<span class="na">–</span>';
+        if(dd){
+          if(c[1]==="protein")mark=dd.protein&&dd.protein.sum>=protTarget()?'<span class="yes">✓</span>':(dd.protein&&dd.protein.sum>0?'<span class="no">'+dd.protein.sum+'g</span>':'<span class="na">–</span>');
+          else if(c[1]==="water")mark=dd.water&&dd.water.ml>=WATER_TARGET?'<span class="yes">✓</span>':(dd.water&&dd.water.ml>0?'<span class="no">'+dd.water.ml+'</span>':'<span class="na">–</span>');
+          else if(c[1]==="poop"){
+            var pv=dd.items&&dd.items.poop?dd.items.poop.v:null;
+            if(i>0)mark='<span class="rtick" data-d="'+dk+'" data-k="poop">'+(pv==="ok"?'<span class="yes">順</span>':(pv==="hard"?'<span class="no">硬</span>':(pv==="none"?'<span class="no">冇</span>':'<span class="na">–</span>')))+'</span>';
+            else mark=pv==="ok"?'<span class="yes">順</span>':(pv==="hard"?'<span class="no">硬</span>':(pv==="none"?'<span class="no">冇</span>':'<span class="na">–</span>'));
+          }
+          else if(c[1]==="chips"){
+            var cv=dd.items&&dd.items.chips?dd.items.chips.v:null;
+            /* 12-12 fix：以前直接顯示 raw v（"x1"）— 譯返人話 */
+            var chipLbl={none:"冇",x1:"細包×1",x2:"細包×2",family:"家庭裝"};
+            var chipMark=function(v){return v?((v==="family"?'<span class="no">':(v==="none"?'<span class="yes">':'<span style="color:var(--amber)">'))+(chipLbl[v]||v)+"</span>"):'<span class="na">–</span>';};
+            if(i>0)mark='<span class="rtick" data-d="'+dk+'" data-k="chips">'+chipMark(cv)+'</span>';
+            else mark=chipMark(cv);
+          }
+          else mark=doneOn2(dd,c[1])?'<span class="yes">✓</span>':'<span class="na">–</span>';
+        }
+        ht+="<td>"+mark+"</td>";
+      });
+      ht+="</tr>";
+    }
+    document.getElementById("hist").innerHTML=ht;
+  });
+  sec("meashist",function(){ renderMeasHist(); });
 }
+/* streaks/hist 共用：day 有冇某 item 剔咗（sec 化之後由 render 頂層 declare） */
+function doneOn2(dd,f){return dd&&dd.items&&dd.items[f]&&dd.items[f].v;}
 /* ---------- 量度歷史 table ---------- */
 function renderMeasHist(){
   var h=histW().slice(-15).reverse();var el=document.getElementById("meashist");if(!el)return;
