@@ -148,7 +148,7 @@ code{background:var(--mint);border-radius:6px;padding:1px 6px;font-size:12px;}
       </div>
       <div class="sub2" style="text-align:right;"><span class="dot wait" id="syncdot" style="background:rgba(255,255,255,.6);"></span><span id="synctxt">同步中…</span><div id="dateline" style="margin-top:6px;"></div></div>
     </div>
-    <span class="pill">🥩 90g/日</span><span class="pill">⏰ 186 · 14:00-20:00</span><span class="pill">⛔ 底線 111</span>
+    <span class="pill" id="protpill">🥩 64g/日</span><span class="pill">⏰ 186 · 14:00-20:00</span><span class="pill">⛔ 底線 111</span>
     <div class="wbar"><div id="wkbar" style="width:0%"></div></div>
     <div class="wmeta"><span id="wkrange"></span><span id="goaldates"></span></div>
     <div class="strip">
@@ -520,7 +520,10 @@ function listDef(){
 
 /* ---------- actions ---------- */
 function tick(id,val){
-  D.items[id]={v:(val===undefined?true:val),ts:Date.now()};
+  /* 12-12 fix：再㩒一下已剔嘅格＝取消（mis-tick 後悔制；之前永遠設 true，剔錯冇得甩） */
+  var cur=D.items[id];
+  if(val===undefined&&cur&&cur.v){delete D.items[id];}
+  else{D.items[id]={v:(val===undefined?true:val),ts:Date.now()};}
   lsSave();render();queuePush();
 }
 function segTick(id,btnEl,v,label){
@@ -558,11 +561,15 @@ function saveMeas(){
     if(dSel===todayKey()){note.textContent="全空＝刪除只適用於揀咗舊日期";return;}
     localStorage.setItem("hd_hist",JSON.stringify(histW().filter(function(r){return r.d!==dSel;})));
     try{var dd=JSON.parse(localStorage.getItem("hd_day_"+dSel));if(dd){delete dd.meas;localStorage.setItem("hd_day_"+dSel,JSON.stringify(dd));}}catch(e){}
+    /* 12-12 fix：hd_cloud 都要清 — 唔清嘅話 dayRec() 同一 session 內由雲 cache 拼返舊數，刪咗個行仲喺度 */
+    try{var cm0=JSON.parse(localStorage.getItem("hd_cloud"))||{};
+        if(cm0[dSel]&&cm0[dSel].meas){["weight","bf","muscle","water","visceral","waist"].forEach(function(f){delete cm0[dSel].meas[f];});localStorage.setItem("hd_cloud",JSON.stringify(cm0));}}catch(e){}
     var delPayload={path:"/api/meas",body:JSON.stringify({d:dSel,fields:{weight:{v:null},bf:{v:null},muscle:{v:null},water:{v:null},visceral:{v:null},waist:{v:null}}})};
     fetch(WORKER+delPayload.path,{method:"POST",headers:kvHeaders(),body:delPayload.body})
       .then(function(r){if(!r.ok)throw 0;})
       .catch(function(){outboxAdd(delPayload.path,delPayload.body);});
-    render();note.textContent=dSel.slice(5)+" 該行已刪 ✓";return;
+    /* 12-12 fix：onDatePick() 重灌返 dSel 嘅數入 form — 唔係嘅話 form 會坐住今日數＋日期欄指住舊日，再儲存就靜靜雞覆寫舊日 */
+    render();onDatePick();note.textContent=dSel.slice(5)+" 該行已刪 ✓";return;
   }
   if(dSel===todayKey()){
     D.meas=D.meas||{};
@@ -576,7 +583,7 @@ function saveMeas(){
     var cut=dateKey(new Date(now().getTime()-200*86400e3));
     h2=h2.filter(function(r){return r.d>=cut;});h2.sort(function(a,b){return a.d<b.d?-1:1;});
     localStorage.setItem("hd_hist",JSON.stringify(h2));
-    render();note.textContent=dSel.slice(5)+" 已更新 ✓";
+    render();onDatePick();note.textContent=dSel.slice(5)+" 已更新 ✓";
   }
   var measPayload={path:"/api/meas",body:JSON.stringify({d:dSel,fields:f})};
   fetch(WORKER+measPayload.path,{method:"POST",headers:kvHeaders(),body:measPayload.body})
@@ -998,6 +1005,7 @@ function render(){
   /* protein */
   var p=D.protein&&D.protein.sum?D.protein.sum:0;
   var pt=protTarget();
+  var ppill=document.getElementById("protpill");if(ppill)ppill.textContent="🥩 "+pt+"g/日（體重×1.2）";
   document.getElementById("prot").textContent=p+"g";
   document.getElementById("protbar").style.width=Math.min(100,p/pt*100)+"%";
   document.getElementById("prothint").textContent=p>=pt?"達標 ✓":"仲差 "+(pt-p)+"g";
@@ -1073,7 +1081,9 @@ function render(){
         }
         else if(c[1]==="chips"){
           var cv=dd.items&&dd.items.chips?dd.items.chips.v:null;
-          var chipMark=function(v){return v==="family"?'<span class="no">家庭裝</span>':(v==="none"?'<span class="yes">冇</span>':(v?'<span style="color:var(--amber)">'+v+"</span>":'<span class="na">–</span>'));};
+          /* 12-12 fix：以前直接顯示 raw v（"x1"）— 譯返人話 */
+          var chipLbl={none:"冇",x1:"細包×1",x2:"細包×2",family:"家庭裝"};
+          var chipMark=function(v){return v?((v==="family"?'<span class="no">':(v==="none"?'<span class="yes">':'<span style="color:var(--amber)">'))+(chipLbl[v]||v)+"</span>"):'<span class="na">–</span>';};
           if(i>0)mark='<span class="rtick" data-d="'+dk+'" data-k="chips">'+chipMark(cv)+'</span>';
           else mark=chipMark(cv);
         }
