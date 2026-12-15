@@ -152,7 +152,7 @@ code{background:var(--mint);border-radius:6px;padding:1px 6px;font-size:12px;}
     <div class="wbar"><div id="wkbar" style="width:0%"></div></div>
     <div class="wmeta"><span id="wkrange"></span><span id="goaldates"></span></div>
     <div class="strip">
-      <div class="cell"><b id="s_checks">0/11</b><span>今日剔咗</span></div>
+      <div class="cell"><b id="s_checks">0/12</b><span>今日剔咗</span></div>
       <div class="cell"><b id="s_prot">0g</b><span>蛋白質</span></div>
       <div class="cell"><b id="s_water">0ml</b><span>水</span></div>
       <div class="cell"><b id="s_lights">--:--</b><span>今晚熄燈</span></div>
@@ -519,7 +519,6 @@ function listDef(){
   return [
     {id:"water_am", t:"晨水 500ml（咖啡前）", m:"起身第一件事"},
     {id:"poop",     t:"☕ 咖啡＋廁所", m:"三態：順／有但硬／冇", seg:["順","有但硬","冇"], segv:["ok","hard","none"]},
-    {id:"kiwi",     t:"🥝 晨間三寶：奇異果×2＋酸奶／香蕉（朝早）", m:"未買齊先剔住『冇』都得 — 買齊後正式開始", seg:["有","冇"], segv:["ok","none"]},
     {id:"magnesium", t:"💊 鎂 300-400mg（晚飯後）", m:"未買藥房嗰枝先當冇呢格", seg:["有","冇"], segv:["ok","none"]},
     {id:"open_window", t:"14:00 開窗（第一餐有 30g+ 蛋白）"},
     {id:"oats", t:"🥣 Overnight oats 16:00", m:"32g 蛋白"},
@@ -629,11 +628,14 @@ function dayRec(dk){
     protein:(local.protein&&(local.protein.ts||0)>((cloud.protein||{}).ts||0))?local.protein:(cloud.protein||local.protein||{sum:0,log:[],ts:0}),
     water:(local.water&&(local.water.ts||0)>((cloud.water||{}).ts||0))?local.water:(cloud.water||local.water||{ml:0,ts:0}),
     meas:{},health:local.health||cloud.health};
+  /* ⭐12-15 hardening：捷徑 /api/health 以前會造半裸 day（冇 items／meas）— dayRec merge 撞正＝全頁 render 死（12-12 事故，err trap 捉到）。
+     兩邊一律 normalize 先 merge，舊毒 snapshot 喺瀏覽器度都唔再爆 */
+  var li=local.items||{},ci=cloud.items||{},lm=local.meas||{},cmeas=cloud.meas||{};
   var ids={};var k;
-  for(k in local.items||{})ids[k]=1;for(k in cloud.items||{})ids[k]=1;
-  for(k in ids){var a=local.items[k],b=cloud.items[k];var pick=(!a||(b&&(b.ts||0)>(a.ts||0)))?b:a;if(pick)m.items[k]=pick;}
-  for(k in cloud.meas||{}){var a2=local.meas&&local.meas[k],b2=cloud.meas[k];if(!a2||(b2.ts||0)>(a2.ts||0))m.meas[k]=b2;}
-  for(k in local.meas||{}){var a3=m.meas[k],b3=local.meas[k];if(!a3||(b3.ts||0)>(a3.ts||0))m.meas[k]=b3;}
+  for(k in li)ids[k]=1;for(k in ci)ids[k]=1;
+  for(k in ids){var a=li[k],b=ci[k];var pick=(!a||(b&&(b.ts||0)>(a.ts||0)))?b:a;if(pick)m.items[k]=pick;}
+  for(k in cmeas){var a2=lm[k],b2=cmeas[k];if(!a2||(b2.ts||0)>(a2.ts||0))m.meas[k]=b2;}
+  for(k in lm){var a3=m.meas[k],b3=lm[k];if(!a3||(b3.ts||0)>(a3.ts||0))m.meas[k]=b3;}
   return m;
 }
 function histW(){
